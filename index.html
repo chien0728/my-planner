@@ -888,16 +888,19 @@ input[type="checkbox"] {
         <span class="menu-english">Data Backup</span>
     </button>
 
+<button class="menu-item" onclick="logoutPlanner()">登出 Sign out</button>
 </nav>
 
 <!-- ===== 通知顯示區 ===== -->
 
 <div id="notificationArea" aria-live="polite"></div>
 
-<div class="container">
+<section id="loginPanel" class="panel" style="max-width:420px;margin:60px auto" >
+<h1>My Planner</h1><h2>登入私人手帳</h2><form id="loginForm"><label>電子郵件<input id="loginEmail" type="email" required autocomplete="username" style="display:block;width:100%;padding:10px;margin:8px 0 16px"></label><label>密碼<input id="loginPassword" type="password" required autocomplete="current-password" style="display:block;width:100%;padding:10px;margin:8px 0 16px"></label><button class="add-button" id="loginButton">登入</button></form><p id="loginStatus" role="status">正在檢查登入狀態…</p></section>
+<div class="container" id="plannerApp" hidden>
 
 <h1>My Planner</h1>
-
+<div class="panel" style="padding:12px"><span id="syncStatus" role="status">連線中</span> <button class="nav-button" onclick="syncNow()">立即同步</button><div id="conflictActions" hidden><p>其他裝置已更新。請先匯出本機備份，再選擇保留哪一份完整資料。</p><button class="nav-button" onclick="exportPlannerData()">匯出本機備份</button> <button class="nav-button" onclick="resolveConflict(false)">採用雲端</button> <button class="nav-button" onclick="resolveConflict(true)">保留本機並覆蓋雲端</button></div></div>
 <!-- ================================= -->
 <!-- ===== 主頁：我的手帳 ===== -->
 <!-- ================================= -->
@@ -1250,15 +1253,80 @@ input[type="checkbox"] {
 
 </section>
 
-<div class="version">My Planner V1.4.2</div>
+<div class="version">My Planner V2.0</div>
 
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 
 /* ===== 基本設定 ===== */
 
 const $ = id => document.getElementById(id);
+const cloudKeys = ["myPlannerTasks","myPlannerReviews","myPlannerEvents"];
+let account = null, ready = false, busy = false, conflict = null, revision = null, timer = null;
+let db = null;
+const nativeStorage = window.localStorage;
+const prefix = () => "myPlannerV2:" + (account || "locked") + ":";
+const plannerStorage = {
+ getItem(k){return account ? nativeStorage.getItem(prefix()+k) : null;},
+ setItem(k,v){if(!account) return; nativeStorage.setItem(prefix()+k,v); if(ready && cloudKeys.includes(k)) markDirty();},
+ removeItem(k){if(account){nativeStorage.removeItem(prefix()+k);if(ready && cloudKeys.includes(k)) markDirty();}}
+};
+const dirty = () => account && nativeStorage.getItem(prefix()+"dirty") === "1";
+function markDirty(){nativeStorage.setItem(prefix()+"dirty","1"); statusSync("尚未同步");clearTimeout(timer);timer=setTimeout(syncNow,900);}
+function statusSync(t){$("syncStatus").textContent=t;}
+function snapshot(){return Object.fromEntries(cloudKeys.map(k=>[k,readStorage(k,k==="myPlannerEvents"?[]:{})]));}
+function storeRevision(r){revision=r;nativeStorage.setItem(prefix()+"revision",JSON.stringify(r));}
+function applyCloud(row){
+ const d=row.data;
+ if(!d || !Array.isArray(d.myPlannerEvents) || !d.myPlannerTasks || !d.myPlannerReviews) throw Error("雲端資料格式不符");
+ for(const k of cloudKeys) nativeStorage.setItem(prefix()+k,JSON.stringify(d[k]));
+ storeRevision(row.revision);nativeStorage.removeItem(prefix()+"dirty");
+ render();renderBackupStats();
+}
+async function fetchRow(){const {data,error}=await db.from("planner_data").select("data,revision").eq("user_id",account).maybeSingle();if(error)throw error;return data;}
+function showConflict(row){conflict=row;$("conflictActions").hidden=false;statusSync("同步衝突：請選擇資料版本");}
+async function syncNow(){
+ if(!ready || busy || conflict || !account)return;
+ busy=true;const uid=account;
+ try{
+ const row=await fetchRow();if(account!==uid || !ready)return;
+ if(dirty()){
+  if((row?.revision??null)!==revision){showConflict(row||{revision:null});return;}
+  const data=snapshot(), sent=JSON.stringify(data);
+  let q=row?db.from("planner_data").update({data}).eq("user_id",uid).eq("revision",revision):db.from("planner_data").insert({user_id:uid,data});
+  const result=await q.select("revision").maybeSingle();
+  if(result.error || !result.data){const latest=await fetchRow();if((latest?.revision??null)!==revision){showConflict(latest||{revision:null});return;}throw result.error||Error("未更新資料");}
+  storeRevision(result.data.revision);
+  if(JSON.stringify(snapshot())===sent)nativeStorage.removeItem(prefix()+"dirty");
+ }else if(row && row.revision!==revision){
+  if(document.activeElement===$("diaryInput")) {statusSync("有雲端更新，離開日記欄位後同步");return;}
+  applyCloud(row);
+ }else if(!row && revision!==null){showConflict({revision:null});return;}
+ statusSync(dirty()?"尚未同步":"雲端已同步");
+ }catch(e){console.error(e);statusSync("同步失敗，資料保留於本機，稍後重試");}finally{busy=false;}
+}
+async function resolveConflict(keep){if(!conflict||busy)return;if(!confirm(keep?"確定用本機完整資料覆蓋雲端？":"確定捨棄本機未同步修改？"))return;busy=true;try{const row=await fetchRow();if((row?.revision??null)!==conflict.revision){showConflict(row||{revision:null});alert("雲端又有更新，請重新確認");return;}if(keep){storeRevision(row?.revision??null);markDirty();}else if(row){applyCloud(row);}else{for(const k of cloudKeys)nativeStorage.removeItem(prefix()+k);storeRevision(null);nativeStorage.removeItem(prefix()+"dirty");render();renderBackupStats();}conflict=null;$("conflictActions").hidden=true;}catch(e){statusSync("處理失敗，請重試");}finally{busy=false;}await syncNow();}
+async function enterPlanner(session){if(!session)return;account=session.user.id;ready=false;conflict=null;$("conflictActions").hidden=true;revision=JSON.parse(nativeStorage.getItem(prefix()+"revision")||"null");
+ // 首次使用可選擇搬移此瀏覽器的舊資料，絕不自動覆蓋雲端。
+ const row=await fetchRow();
+ if(!dirty() && row)applyCloud(row);
+ else if(!row && !dirty() && revision===null && !nativeStorage.getItem(prefix()+"initialized")){
+  if(cloudKeys.some(k=>nativeStorage.getItem(k)) && confirm("是否將此瀏覽器原本的 V1 手帳資料搬入新帳號？")){for(const k of cloudKeys){const v=nativeStorage.getItem(k);if(v!==null)nativeStorage.setItem(prefix()+k,v);}nativeStorage.setItem(prefix()+"dirty","1");}
+ }
+ nativeStorage.setItem(prefix()+"initialized","1");ready=true;$("loginPanel").hidden=true;$("plannerApp").hidden=false;$("menuToggle").hidden=false;render();renderNotificationSettings();renderBackupStats();await syncNow();
+}
+async function logoutPlanner(){if(busy){alert("同步中，請稍候");return;}await syncNow();if(dirty()&&!confirm("尚有未同步資料，確定登出？資料將保留在此瀏覽器。"))return;ready=false;clearTimeout(timer);const {error}=await db.auth.signOut({scope:"local"});if(error){ready=true;alert("登出失敗");return;}location.reload();}
+async function initCloud(){
+ $("menuToggle").hidden=true;
+ try{db=window.supabase.createClient("https://yyfatpukoukxxgzjsqbn.supabase.co","sb_publishable_0n8QlHno2LFkLXeR5aMlFg_zMXu31M-");
+ $("loginForm").addEventListener("submit",async e=>{e.preventDefault();$("loginButton").disabled=true;try{const {data,error}=await db.auth.signInWithPassword({email:$("loginEmail").value,password:$("loginPassword").value});if(error)throw error;$("loginPassword").value="";await enterPlanner(data.session);}catch(e){$("loginStatus").textContent="登入或連線失敗："+e.message;}finally{$("loginButton").disabled=false;}});
+ const {data,error}=await db.auth.getSession();if(error)throw error;if(data.session)await enterPlanner(data.session);else $("loginStatus").textContent="請使用已建立的私人帳號登入。";
+ db.auth.onAuthStateChange((event)=>{if(event==="SIGNED_OUT" && ready){ready=false;location.reload();}});
+ }catch(e){$("loginStatus").textContent="連線失敗，請重新整理："+e.message;}
+}
+
 
 let selectedDate = new Date();
 
@@ -1387,7 +1455,7 @@ function readStorage(key, fallback) {
 
     try {
 
-        const value = localStorage.getItem(key);
+        const value = plannerStorage.getItem(key);
 
         return value ? JSON.parse(value) : fallback;
 
@@ -1401,7 +1469,7 @@ function readStorage(key, fallback) {
 
 function writeStorage(key, value) {
 
-    localStorage.setItem(
+    plannerStorage.setItem(
         key,
         JSON.stringify(value)
     );
@@ -2769,6 +2837,7 @@ function checkEventReminders(now) {
 }
 
 function checkReminders() {
+    if (!ready) return;
 
     if (!getNotificationSettings().enabled) return;
 
@@ -2823,7 +2892,7 @@ function collectPlannerData() {
 
     plannerBackupKeys.forEach(key => {
 
-        const raw = localStorage.getItem(key);
+        const raw = plannerStorage.getItem(key);
 
         data[key] = raw === null
             ? defaults[key]
@@ -2834,7 +2903,7 @@ function collectPlannerData() {
 
         app: "My Planner",
 
-        version: "1.4.2",
+        version: "2.0",
 
         backupFormat: 1,
 
@@ -2892,7 +2961,7 @@ function renderBackupStats() {
 
 function renderBackupDate() {
 
-    const lastBackup = localStorage.getItem(
+    const lastBackup = plannerStorage.getItem(
         plannerBackupDateKey
     );
 
@@ -2995,7 +3064,7 @@ function exportPlannerData() {
 
         }, 1000);
 
-        localStorage.setItem(
+        plannerStorage.setItem(
             plannerBackupDateKey,
             now.toISOString()
         );
@@ -3316,7 +3385,7 @@ async function importPlannerData(event) {
 
         restoreKeys.forEach(key => {
 
-            originalData[key] = localStorage.getItem(key);
+            originalData[key] = plannerStorage.getItem(key);
         });
 
     } catch (error) {
@@ -3337,13 +3406,13 @@ async function importPlannerData(event) {
 
         plannerBackupKeys.forEach(key => {
 
-            localStorage.setItem(
+            plannerStorage.setItem(
                 key,
                 JSON.stringify(backup.data[key])
             );
         });
 
-        localStorage.setItem(
+        plannerStorage.setItem(
             plannerBackupDateKey,
             backup.exportedAt
         );
@@ -3360,11 +3429,11 @@ async function importPlannerData(event) {
 
                 if (originalData[key] === null) {
 
-                    localStorage.removeItem(key);
+                    plannerStorage.removeItem(key);
 
                 } else {
 
-                    localStorage.setItem(
+                    plannerStorage.setItem(
                         key,
                         originalData[key]
                     );
@@ -3465,11 +3534,10 @@ function render() {
     renderEvents();
 }
 
-render();
-
-renderNotificationSettings();
-
-renderBackupStats();
+initCloud();
+setInterval(syncNow, 5000);
+window.addEventListener("online",syncNow);
+window.addEventListener("storage", e=>{if(ready && e.key && e.key.startsWith(prefix()) && (cloudKeys.some(k=>e.key===prefix()+k)||e.key===prefix()+"revision")){ready=false;alert("另一個分頁已修改手帳，將重新載入以避免覆蓋。");location.reload();}});
 
 try {
 
