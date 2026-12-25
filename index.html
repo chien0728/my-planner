@@ -433,8 +433,14 @@ input[type="checkbox"] {
 }
 
 #taskInput {
-    flex: 1;
+    flex: 1 1 100%;
 }
+.task-form { flex-wrap: wrap; }
+#taskDateInput { flex: 1; min-width: 130px; }
+#taskEditDialog { max-width: min(420px, 92vw); width: 100%; border: 1px solid #E9DFC5; border-radius: 16px; padding: 24px; background: #FFFCF5; color: #514B3D; }
+#taskEditDialog::backdrop { background: rgba(51,45,30,.35); }
+#taskEditDialog label { display: block; margin: 12px 0 5px; }
+#taskEditDialog input { width: 100%; }
 
 #timeInput {
     width: 110px;
@@ -1028,6 +1034,8 @@ input[type="checkbox"] {
                 id="taskInput"
                 placeholder="新增待辦事項……">
 
+            <input type="date" id="taskDateInput" aria-label="待辦事項日期" required>
+
             <input type="text"
                 id="timeInput"
                 placeholder="例如 14:30"
@@ -1296,7 +1304,19 @@ input[type="checkbox"] {
     <h3>待辦事項 To-Do List</h3><ul id="previewTasks" class="preview-list"></ul>
     <button type="button" class="nav-button back-button" onclick="closeDayPreview()">關閉預覽</button>
 </dialog>
-<div class="version">My Planner V2.2</div>
+<dialog id="taskEditDialog" aria-labelledby="taskEditTitle">
+    <form id="taskEditForm">
+        <h2 id="taskEditTitle">編輯待辦事項</h2>
+        <label for="taskEditText">待辦事項</label><input id="taskEditText" type="text" required>
+        <label for="taskEditDate">日期</label><input id="taskEditDate" type="date" required>
+        <label for="taskEditTime">時間（可留空）</label><input id="taskEditTime" type="text" maxlength="5" placeholder="例如 14:30" inputmode="numeric">
+        <div style="display:flex;gap:8px;margin-top:18px;justify-content:flex-end">
+            <button type="button" class="nav-button" onclick="$('taskEditDialog').close()">取消</button>
+            <button type="submit" class="add-button">儲存</button>
+        </div>
+    </form>
+</dialog>
+<div class="version">My Planner V2.2.1</div>
 
 </div>
 
@@ -1694,7 +1714,13 @@ function changeDay(amount) {
     render();
 }
 
+let taskFormSelectedKey = null;
 function showDate() {
+    const key = dateKey(selectedDate);
+    if (taskFormSelectedKey !== key) {
+        $("taskDateInput").value = key;
+        taskFormSelectedKey = key;
+    }
 
     $("selectedDateText").textContent =
         selectedDate.toLocaleDateString("zh-TW", {
@@ -1750,7 +1776,8 @@ function addTask() {
     }
 
     const tasks = getTasks();
-    const key = dateKey(selectedDate);
+    const key = $("taskDateInput").value;
+    if (!isValidEventDate(key)) { alert("請選擇有效的待辦日期。"); return; }
 
     if (!Array.isArray(tasks[key])) {
 
@@ -1768,11 +1795,13 @@ function addTask() {
 
     input.value = "";
     timeInput.value = "";
+    $("taskDateInput").value = dateKey(selectedDate);
 
     renderTasks();
     renderCalendar();
 
     input.focus();
+    if (key !== dateKey(selectedDate)) alert("已新增至 " + key + "，目前日期維持不變。");
 
     checkReminders();
 }
@@ -1880,39 +1909,47 @@ function toggleTask(index) {
 
 /* ===== 待辦事項：編輯 ===== */
 
+let taskEditTarget = null;
 function editTask(index) {
-
-    const tasks = getTasks();
     const key = dateKey(selectedDate);
-    const task = tasks[key][index];
-
-    const newText = prompt(
-        "修改待辦事項：",
-        taskName(task)
-    );
-
-    if (newText === null || !newText.trim()) return;
-
-    const newTime = prompt(
-        "修改時間（HH:MM，可留空）：",
-        task.time || ""
-    );
-
-    if (newTime === null) return;
-
-    if (!isValidTime(newTime.trim())) {
-
-        alert("時間格式錯誤！");
-        return;
-    }
-
-    task.text = newText.trim();
-    task.time = newTime.trim();
-
-    saveTasks(tasks);
-    renderTasks();
-    checkReminders();
+    const task = getTasks()[key]?.[index];
+    if (!task || !ready) return;
+    taskEditTarget = {key, id: task.id, original: JSON.stringify(task), account};
+    $("taskEditText").value = taskName(task);
+    $("taskEditDate").value = key;
+    $("taskEditTime").value = task.time || "";
+    $("taskEditDialog").showModal();
 }
+$("taskEditForm").addEventListener("submit", event => {
+    event.preventDefault();
+    const target = taskEditTarget;
+    if (!target || !ready || target.account !== account) return;
+    const text = $("taskEditText").value.trim();
+    const time = $("taskEditTime").value.trim();
+    const newKey = $("taskEditDate").value;
+    if (!text || !isValidTime(time) || !isValidEventDate(newKey)) {
+        alert("請確認待辦名稱、日期及時間格式。"); return;
+    }
+    const tasks = getTasks();
+    const list = tasks[target.key] || [];
+    const index = list.findIndex(t => t.id === target.id);
+    if (index < 0 || JSON.stringify(list[index]) !== target.original) {
+        alert("此待辦已在其他操作中變更，請重新開啟編輯。");
+        $("taskEditDialog").close(); return;
+    }
+    const task = {...list[index], text, time};
+    if (newKey === target.key) list[index] = task;
+    else {
+        list.splice(index, 1);
+        if (!list.length) delete tasks[target.key];
+        if (!Array.isArray(tasks[newKey])) tasks[newKey] = [];
+        tasks[newKey].push(task);
+    }
+    saveTasks(tasks);
+    $("taskEditDialog").close();
+    renderTasks(); renderCalendar(); checkReminders();
+    if (newKey !== target.key) alert("已移至 " + newKey + "，目前日期維持不變。");
+});
 
 /* ===== 待辦事項：刪除 ===== */
 
@@ -2949,7 +2986,7 @@ function collectPlannerData() {
 
         app: "My Planner",
 
-        version: "2.2",
+        version: "2.2.1",
 
         backupFormat: 1,
 
@@ -3726,7 +3763,7 @@ async function exportFullBackup(){
   const after=await listBackupPhotos(uid);
   if(JSON.stringify(after)!==JSON.stringify(files)||JSON.stringify(snapshot())!==start)throw Error("備份期間資料有變動，請暫停其他裝置修改後重試");
   zip.file("read.html",archiveHtml(backup,files));
-  zip.file("README.txt","My Planner V2.2 完整備份\n解壓縮後開啟 read.html 即可離線閱讀。\nplanner.json 可匯入文字資料；photos 內為照片本體，可逐日重新上傳。\n本版本尚未支援 ZIP 一鍵還原。\n備份未加密，請妥善保存。\n照片數："+files.length);
+  zip.file("README.txt","My Planner V2.2.1 完整備份\n解壓縮後開啟 read.html 即可離線閱讀。\nplanner.json 可匯入文字資料；photos 內為照片本體，可逐日重新上傳。\n本版本尚未支援 ZIP 一鍵還原。\n備份未加密，請妥善保存。\n照片數："+files.length);
   zip.file("manifest.json",JSON.stringify({format:1,exportedAt:backup.exportedAt,photoCount:files.length,photos:files},null,2));
   const blob=await zip.generateAsync({type:"blob",compression:"STORE"},m=>showBackupStatus("正在製作 ZIP："+Math.floor(m.percent)+"%"));
   if(!ready||account!==uid)throw Error("帳號已變更");
