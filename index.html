@@ -837,6 +837,24 @@ input[type="checkbox"] {
     }
 }
 
+/* V2.0.1 */
+.event-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
+.event-heading h2 {margin:0;}
+.usage-panel {border:1px solid #E9DFC5;border-radius:12px;padding:16px;margin:20px 0;background:#FAF7EE;}
+.usage-panel h3 {color:#82713D;margin:0 0 12px;font-size:16px;}
+.usage-panel p {font-size:13px;line-height:1.7;margin:8px 0;}
+.usage-meter {width:100%;height:12px;accent-color:#B9A15C;}
+#dayPreview {width:min(92vw,520px);max-height:85vh;overflow:auto;border:1px solid #E9DFC5;border-radius:16px;background:#FFFCF5;color:#514B3D;padding:22px;box-shadow:0 8px 40px #514B3D33;}
+#dayPreview::backdrop {background:#332d3055;}
+.preview-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.preview-heading h2 {margin:0;font-size:18px;}
+#dayPreview h3 {font-size:15px;color:#82713D;margin:20px 0 8px;}
+.preview-list {list-style:none;padding:0;margin:0;}
+.preview-list li {padding:10px 0;border-bottom:1px solid #E9DFC5;overflow-wrap:anywhere;white-space:pre-wrap;}
+.preview-done {color:#8c846f;text-decoration:line-through;}
+.preview-note {font-size:12px;color:#82713D;line-height:1.6;}
+
+.photo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px;margin:12px 0}.photo-tile{min-width:0;border:1px solid #E9DFC5;border-radius:10px;padding:6px;text-align:center}.photo-tile img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:zoom-in}.photo-tile button{margin-top:5px}.photo-note{font-size:12px;color:#82713D;line-height:1.7}#photoViewer{max-width:95vw;max-height:95vh}#photoViewer img{display:block;max-width:85vw;max-height:75vh;object-fit:contain;margin:10px auto}
 </style>
 </head>
 
@@ -946,9 +964,11 @@ input[type="checkbox"] {
 
     <section class="panel">
 
-        <h2>重要大事 Important Events</h2>
-
-        <div class="event-form">
+        <div class="event-heading">
+            <h2>重要大事 Important Events</h2>
+            <button type="button" class="nav-button" id="eventFormToggle" aria-expanded="false" aria-controls="eventForm" onclick="toggleEventForm()">＋ 新增重要大事</button>
+        </div>
+        <div class="event-form" id="eventForm" hidden>
 
             <input type="text"
                 id="eventInput"
@@ -1000,7 +1020,7 @@ input[type="checkbox"] {
                 id="progressBar"></div>
         </div>
 
-        <h2>待辦事項</h2>
+        <h2>待辦事項 To-Do List</h2>
 
         <div class="task-form">
 
@@ -1031,7 +1051,7 @@ input[type="checkbox"] {
 
     <section class="panel">
 
-        <h2>每日回顧</h2>
+        <h2>每日回顧 Daily Review</h2>
 
         <div class="review-label">
             今天的心情如何？
@@ -1088,6 +1108,11 @@ input[type="checkbox"] {
             <span id="wordCount">0 字</span>
         </div>
 
+        <div class="review-label">今日照片 Daily Photos <span id="photoCount"></span></div>
+        <div id="photoGrid" class="photo-grid"></div>
+        <button class="nav-button" id="photoAdd" type="button" onclick="$('photoInput').click()">＋ 上傳照片</button>
+        <input id="photoInput" type="file" accept="image/*" multiple hidden>
+        <p class="photo-note" id="photoStatus" aria-live="polite">每日至多五張，需連線上傳。</p>
         <div class="review-footer">Write  yourself ☆</div>
 
     </section>
@@ -1205,6 +1230,15 @@ input[type="checkbox"] {
 
         </div>
 
+        <section class="usage-panel" aria-labelledby="usageTitle">
+            <h3 id="usageTitle">用量提醒 Storage Usage</h3>
+            <p id="usageBytes">計算中…</p>
+            <progress class="usage-meter" id="usageMeter" max="100" value="0" aria-label="手帳 JSON 相對資料庫參考容量"></progress>
+            <p id="usageWarning" aria-live="polite"></p>
+            
+            <p id="photoUsage">照片用量：尚未查詢</p><progress class="usage-meter" id="photoMeter" max="100" value="0"></progress><p id="photoWarning"></p><button class="nav-button" onclick="refreshPhotoUsage()">更新照片用量</button>
+        </section>
+        <div class="backup-date" id="lastFullBackupText">上次完整備份：尚未備份</div>
         <div class="backup-date"
             id="lastBackupText">
             上次備份：尚未備份
@@ -1214,15 +1248,16 @@ input[type="checkbox"] {
             id="backupWarning"></div>
 
         <div class="backup-buttons">
+<button class="add-button" id="fullBackupButton" onclick="exportFullBackup()">↓ 完整備份 ZIP（含照片）</button>
 
             <button class="add-button"
                 onclick="exportPlannerData()">
-                ↓ 匯出資料
+                ↓ 匯出文字 JSON
             </button>
 
             <button class="nav-button"
                 onclick="openPlannerImport()">
-                ↑ 匯入資料
+                ↑ 匯入文字 JSON
             </button>
 
         </div>
@@ -1234,7 +1269,7 @@ input[type="checkbox"] {
 
         <div class="backup-note">
 
-            備份檔案包含所有手帳紀錄及提醒設定。<br>
+            ZIP 包含文字及照片，可離線閱讀；JSON 可匯入文字資料。<br>
 
             匯入資料將取代目前的手帳資料。<br>
 
@@ -1253,11 +1288,20 @@ input[type="checkbox"] {
 
 </section>
 
-<div class="version">My Planner V2.0</div>
+<dialog id="photoViewer"><button class="nav-button" onclick="$('photoViewer').close()">關閉照片</button><img id="photoLarge" alt="日記照片"></dialog>
+<dialog id="dayPreview" aria-labelledby="previewDate">
+    <div class="preview-heading"><h2 id="previewDate"></h2><button type="button" class="nav-button" onclick="closeDayPreview()" aria-label="關閉日期預覽">✕</button></div>
+    <p class="preview-note">僅供查看。關閉後可在主頁編輯所選日期的待辦及每日回顧。</p>
+    <h3>重要大事 Important Events</h3><ul id="previewEvents" class="preview-list"></ul>
+    <h3>待辦事項 To-Do List</h3><ul id="previewTasks" class="preview-list"></ul>
+    <button type="button" class="nav-button back-button" onclick="closeDayPreview()">關閉預覽</button>
+</dialog>
+<div class="version">My Planner V2.2</div>
 
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
 
 /* ===== 基本設定 ===== */
@@ -1317,7 +1361,7 @@ async function enterPlanner(session){if(!session)return;account=session.user.id;
  }
  nativeStorage.setItem(prefix()+"initialized","1");ready=true;$("loginPanel").hidden=true;$("plannerApp").hidden=false;$("menuToggle").hidden=false;render();renderNotificationSettings();renderBackupStats();await syncNow();
 }
-async function logoutPlanner(){if(busy){alert("同步中，請稍候");return;}await syncNow();if(dirty()&&!confirm("尚有未同步資料，確定登出？資料將保留在此瀏覽器。"))return;ready=false;clearTimeout(timer);const {error}=await db.auth.signOut({scope:"local"});if(error){ready=true;alert("登出失敗");return;}location.reload();}
+async function logoutPlanner(){if(fullBackupBusy){alert("完整備份中，請稍候");return;}if(photoBusy){alert("照片處理中，請稍候");return;}if(busy){alert("同步中，請稍候");return;}await syncNow();if(dirty()&&!confirm("尚有未同步資料，確定登出？資料將保留在此瀏覽器。"))return;ready=false;clearTimeout(timer);const {error}=await db.auth.signOut({scope:"local"});if(error){ready=true;alert("登出失敗");return;}location.reload();}
 async function initCloud(){
  $("menuToggle").hidden=true;
  try{db=window.supabase.createClient("https://yyfatpukoukxxgzjsqbn.supabase.co","sb_publishable_0n8QlHno2LFkLXeR5aMlFg_zMXu31M-");
@@ -1617,6 +1661,7 @@ function renderCalendar() {
             selectedDate = date;
 
             render();
+            openDayPreview();
         };
 
         grid.appendChild(button);
@@ -2116,6 +2161,7 @@ function renderReview() {
     updateWordCount();
 
     $("saveStatus").textContent = "自動儲存";
+    refreshPhotos();
 }
 
 function saveDiary() {
@@ -2903,7 +2949,7 @@ function collectPlannerData() {
 
         app: "My Planner",
 
-        version: "2.0",
+        version: "2.2",
 
         backupFormat: 1,
 
@@ -2955,11 +3001,15 @@ function renderBackupStats() {
     $("backupMoodCount").textContent = moodCount;
 
     renderBackupDate();
+    renderUsage();
+    if (!$ ("backupPage").hidden) refreshPhotoUsage();
 }
 
 /* ===== 備份日期與提醒 ===== */
 
 function renderBackupDate() {
+    const fullDate=plannerStorage.getItem("myPlannerLastFullBackup");
+    $("lastFullBackupText").textContent="上次完整備份下載："+(fullDate?new Date(fullDate).toLocaleString("zh-TW"):"尚未備份");
 
     const lastBackup = plannerStorage.getItem(
         plannerBackupDateKey
@@ -3286,6 +3336,7 @@ function validatePlannerBackup(backup) {
 /* ===== 匯入備份 ===== */
 
 async function importPlannerData(event) {
+    if(fullBackupBusy){event.target.value="";alert("完整備份中，請稍候");return;}
 
     const input = event.target;
 
@@ -3523,6 +3574,170 @@ $("backupFileInput").addEventListener(
     importPlannerData
 );
 
+/* ===== V2.0.1 日期預覽、收合與用量 ===== */
+function toggleEventForm(){
+    const form = $("eventForm"), toggle = $("eventFormToggle");
+    form.hidden = !form.hidden;
+    toggle.setAttribute("aria-expanded", String(!form.hidden));
+    toggle.textContent = form.hidden ? "＋ 新增重要大事" : "− 收合輸入區";
+    if(!form.hidden) $("eventInput").focus();
+}
+function renderUsage(){
+    if(!account) return;
+    const bytes = new TextEncoder().encode(JSON.stringify(snapshot())).length;
+    const percent = bytes / 500000000 * 100;
+    const size = bytes < 1024 ? bytes + " B" : bytes < 1000000 ? (bytes/1000).toFixed(2)+" KB" : (bytes/1000000).toFixed(2)+" MB";
+    $("usageBytes").textContent = "目前手帳 JSON：約 " + size + "（500 MB 參考額度的 " + (percent < 0.01 ? "不足 0.01" : percent.toFixed(2)) + "%）";
+    $("usageMeter").value = Math.min(100,percent);
+    $("usageWarning").textContent = percent >= 80 ? "提醒：估算資料量已達參考額度 80%，請備份並確認實際專案用量。" : "";
+}
+function renderDayPreview(){
+    const key = dateKey(selectedDate);
+    $("previewDate").textContent = selectedDate.toLocaleDateString("zh-TW",{year:"numeric",month:"long",day:"numeric",weekday:"long"});
+    const events = getEvents().filter(e=>e.date===key).sort((a,b)=>(a.time||"24:00").localeCompare(b.time||"24:00"));
+    const tasks = getTasks()[key] || [];
+    function fill(id, items, empty, isTask){
+        const list=$(id);list.replaceChildren();
+        if(!items.length){const li=document.createElement("li");li.textContent=empty;list.append(li);return;}
+        for(const item of items){const li=document.createElement("li");
+            li.textContent=(isTask?(taskDone(item)?"✓ ":"○ "):"")+(item.time?item.time+"　":"")+(isTask?taskName(item):item.name);
+            if(isTask && taskDone(item))li.className="preview-done";
+            list.append(li);
+        }
+    }
+    fill("previewEvents",events,"當日沒有重要大事。",false);
+    fill("previewTasks",tasks,"當日沒有待辦事項。",true);
+}
+function openDayPreview(){if(!ready)return;renderDayPreview();if(!$("dayPreview").open)$("dayPreview").showModal();}
+function closeDayPreview(){if($("dayPreview").open)$("dayPreview").close();}
+$("dayPreview").addEventListener("close",()=>{const selected=document.querySelector(".calendar-day.selected");if(selected)selected.focus({preventScroll:true});});
+
+/* ===== V2.1 私人照片 ===== */
+const photoBucket = "planner-photos";
+let photoGeneration=0, photoBusy=false, usageGeneration=0;
+function photoPath(day,slot){return account+"/"+day+"_"+slot+".webp";}
+async function listPhotos(day){
+ const {data,error}=await db.storage.from(photoBucket).list(account,{search:day+"_",limit:100});
+ if(error)throw error;
+ return (data||[]).filter(x=>new RegExp("^"+day+"_[1-5]\\.webp$").test(x.name)).sort((a,b)=>a.name.localeCompare(b.name));
+}
+async function refreshPhotos(){
+ const gen=++photoGeneration, day=dateKey(selectedDate), uid=account;
+ if(!ready||!uid)return;
+ const grid=$("photoGrid");grid.replaceChildren();$("photoAdd").disabled=true;$("photoCount").textContent="";
+ try{
+ const files=await listPhotos(day);
+ if(gen!==photoGeneration||uid!==account)return;
+ $("photoCount").textContent=files.length+" / 5";
+ $("photoStatus").textContent="每日至多五張，自動壓縮後上傳。";
+ $("photoAdd").disabled=photoBusy||files.length>=5;
+ for(const file of files){
+ const path=uid+"/"+file.name;
+ const {data,error}=await db.storage.from(photoBucket).createSignedUrl(path,3600);
+ if(gen!==photoGeneration||uid!==account)return;
+ const tile=document.createElement("div");tile.className="photo-tile";
+ if(!error&&data?.signedUrl){const img=document.createElement("img");img.src=data.signedUrl;img.alt="日記照片";img.loading="lazy";img.onclick=()=>{$("photoLarge").src=img.src;$("photoViewer").showModal();};tile.append(img);}
+ else {tile.textContent="照片預覽失敗";}
+ const download=document.createElement("button");download.className="small-button";download.textContent="下載";download.onclick=async()=>{try{const {data,error}=await db.storage.from(photoBucket).download(path);if(error)throw error;const url=URL.createObjectURL(data),a=document.createElement("a");a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch(e){alert("下載失敗："+e.message);}};
+ const del=document.createElement("button");del.className="small-button delete-button";del.textContent="刪除";del.onclick=async()=>{if(photoBusy||!confirm("永久刪除此照片？其他裝置也會移除。"))return;photoBusy=true;try{const {error}=await db.storage.from(photoBucket).remove([path]);if(error)throw error;}catch(e){alert("刪除失敗："+e.message);}finally{photoBusy=false;refreshPhotos();refreshPhotoUsage();}};
+ tile.append(download,del);grid.append(tile);
+ }
+ }catch(e){if(gen===photoGeneration){$("photoStatus").textContent="照片無法讀取：請確認 Storage 設定及網路。";console.error(e);}}
+}
+async function compressPhoto(file){
+ if(!file.type.startsWith("image/")||file.size>25000000)throw Error("請選擇 25 MB 以下的圖片");
+ const url=URL.createObjectURL(file);try{
+ const img=new Image();img.src=url;await img.decode();
+ const canvas=document.createElement("canvas");let scale=Math.min(1,1280/Math.max(img.width,img.height));
+ for(let i=0;i<9;i++){
+ canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+ const blob=await new Promise(r=>canvas.toBlob(r,"image/webp",Math.max(.45,.82-i*.06)));
+ if(!blob||blob.type!=="image/webp")throw Error("此瀏覽器不支援 WebP 壓縮");
+ if(blob.size<=150000)return blob;scale*=.82;
+ }throw Error("圖片無法壓縮至 150 KB 以下");
+ }finally{URL.revokeObjectURL(url);}
+}
+$("photoInput").addEventListener("change",async e=>{
+ const files=Array.from(e.target.files);e.target.value="";if(!files.length||photoBusy||!ready)return;
+ const day=dateKey(selectedDate),uid=account;photoBusy=true;$("photoAdd").disabled=true;let count=0;
+ try{const existing=await listPhotos(day),used=new Set(existing.map(x=>Number(x.name.slice(-6,-5))));const slots=[1,2,3,4,5].filter(n=>!used.has(n));
+ if(files.length>slots.length)throw Error("當日剩餘 "+slots.length+" 個照片位置，請重新選擇");
+ for(let i=0;i<files.length;i++){const blob=await compressPhoto(files[i]);if(!ready||account!==uid)throw Error("帳號已變更");const {error}=await db.storage.from(photoBucket).upload(photoPath(day,slots[i]),blob,{contentType:"image/webp",upsert:false});if(error)throw error;count++;}
+ }catch(e){alert("已上傳 "+count+" 張；其餘未完成："+e.message);}finally{photoBusy=false;refreshPhotos();refreshPhotoUsage();}
+});
+async function refreshPhotoUsage(){
+ if(!ready||!account)return;const uid=account,gen=++usageGeneration;let bytes=0,count=0;
+ try{for(let offset=0;;offset+=100){const {data,error}=await db.storage.from(photoBucket).list(uid,{limit:100,offset,sortBy:{column:"name",order:"asc"}});if(error)throw error;for(const f of data||[]){if(!f.id)continue;const size=Number(f.metadata?.size);if(!Number.isFinite(size))throw Error("無法取得檔案大小");bytes+=size;count++;}if(!data||data.length<100)break;if(gen!==usageGeneration)return;}
+ if(gen!==usageGeneration||uid!==account)return;const pct=bytes/1e9*100;$("photoUsage").textContent="照片："+count+" 張，"+(bytes/1e6).toFixed(2)+" MB / 1 GB（"+pct.toFixed(2)+"%）";$("photoMeter").value=Math.min(100,pct);$("photoWarning").textContent=pct>=80?"提醒：本帳號照片已達參考容量 80%，請下載備份後清理。":"";
+ }catch(e){if(gen===usageGeneration)$("photoUsage").textContent="照片用量無法查詢，請確認 Storage 設定。";}
+}
+window.addEventListener("focus",()=>{if(ready&&!photoBusy)refreshPhotos();});
+setInterval(()=>{if(ready&&!photoBusy&&!document.hidden&&!$("homePage").hidden&&!$("photoViewer").open)refreshPhotos();},30000);
+
+
+/* ===== V2.2 完整離線備份 ===== */
+let fullBackupBusy=false;
+async function listBackupPhotos(uid){
+ const files=[];
+ for(let offset=0;;offset+=100){
+  const {data,error}=await db.storage.from(photoBucket).list(uid,{limit:100,offset,sortBy:{column:"name",order:"asc"}});
+  if(error)throw error;
+  for(const f of data||[]){
+   if(!f.id || !/^\d{4}-\d{2}-\d{2}_[1-5]\.webp$/.test(f.name))throw Error("發現無法辨識的照片檔案，請先確認 Storage");
+   const size=Number(f.metadata?.size);
+   if(!Number.isFinite(size)||size<=0||size>150000)throw Error("照片大小無法驗證："+f.name);
+   files.push({name:f.name,id:f.id,size,updated:f.updated_at||""});
+  }
+  if(!data||data.length<100)break;
+  if(!ready||account!==uid)throw Error("帳號已變更");
+ }
+ if(new Set(files.map(f=>f.name)).size!==files.length)throw Error("照片列表在備份期間變動，請重試");
+ return files;
+}
+function archiveHtml(backup,files){
+ const d=backup.data, tasks=d.myPlannerTasks, reviews=d.myPlannerReviews, events=d.myPlannerEvents;
+ const days=[...new Set([...Object.keys(tasks),...Object.keys(reviews),...events.map(e=>e.date),...files.map(f=>f.name.slice(0,10))])].sort();
+ const grouped=new Map();for(const f of files){const day=f.name.slice(0,10);if(!grouped.has(day))grouped.set(day,[]);grouped.get(day).push(f);}
+ const esc=escapeHTML;
+ const body=days.map(day=>{const r=reviews[day]||{};const mood=["😢 很糟","🙁 不好","😐 普通","🙂 不錯","😆 開心"][r.mood]||"未記錄";
+ const ev=events.filter(e=>e.date===day).map(e=>`<li>${esc(e.time||"")} ${esc(e.name)}</li>`).join("");
+ const ts=(tasks[day]||[]).map(t=>`<li>${taskDone(t)?"✓":"○"} ${esc(t.time||"")} ${esc(taskName(t))}</li>`).join("");
+ const pics=(grouped.get(day)||[]).map(f=>`<a href="photos/${f.name}"><img loading="lazy" src="photos/${f.name}" alt="${f.name}"></a>`).join("");
+ return `<section><h2>${esc(day)}</h2><h3>重要大事</h3><ul>${ev||"<li>無</li>"}</ul><h3>待辦事項</h3><ul>${ts||"<li>無</li>"}</ul><h3>每日回顧</h3><p>${esc(mood)}</p><p class="diary">${esc(r.diary||"")}</p><div class="photos">${pics}</div></section>`;}).join("");
+ return `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Planner 離線手帳</title><style>body{background:#FAF7EE;color:#514B3D;font-family:system-ui,sans-serif;max-width:850px;margin:24px auto;padding:0 16px}h1,h2,h3{color:#82713D}section{background:#FFFCF5;border:1px solid #E9DFC5;border-radius:16px;padding:20px;margin:18px 0}.diary{white-space:pre-wrap;overflow-wrap:anywhere}.photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.photos img{width:100%;height:auto}li{overflow-wrap:anywhere}</style><h1>My Planner — 離線手帳</h1><p>備份時間：${esc(backup.exportedAt)}</p>${body||"<p>尚無紀錄。</p>"}<footer>Write yourself ☆</footer></html>`;
+}
+async function exportFullBackup(){
+ if(fullBackupBusy||photoBusy||!ready||!account)return;
+ if(!window.JSZip){showBackupStatus("ZIP 元件未載入，請重新整理後再試。",true);return;}
+ fullBackupBusy=true;photoBusy=true;$("fullBackupButton").disabled=true;const uid=account;
+ try{
+  const backup=collectPlannerData(), start=JSON.stringify(snapshot());
+  showBackupStatus("正在取得照片清單…");
+  const files=await listBackupPhotos(uid), total=files.reduce((n,f)=>n+f.size,0);
+  if(total>250000000&&!confirm("照片超過 250 MB，完整備份可能耗用大量記憶體。建議使用電腦。繼續？")) {showBackupStatus("已取消完整備份。");return;}
+  const zip=new JSZip();zip.file("planner.json",JSON.stringify(backup,null,2));
+  for(let i=0;i<files.length;i++){
+   if(!ready||account!==uid)throw Error("帳號已變更");
+   const f=files[i];showBackupStatus(`正在下載照片 ${i+1} / ${files.length}…`);
+   const {data,error}=await db.storage.from(photoBucket).download(uid+"/"+f.name);
+   if(error)throw error;if(!data||data.size!==f.size)throw Error("照片大小不符："+f.name);
+   zip.file("photos/"+f.name,data);
+  }
+  const after=await listBackupPhotos(uid);
+  if(JSON.stringify(after)!==JSON.stringify(files)||JSON.stringify(snapshot())!==start)throw Error("備份期間資料有變動，請暫停其他裝置修改後重試");
+  zip.file("read.html",archiveHtml(backup,files));
+  zip.file("README.txt","My Planner V2.2 完整備份\n解壓縮後開啟 read.html 即可離線閱讀。\nplanner.json 可匯入文字資料；photos 內為照片本體，可逐日重新上傳。\n本版本尚未支援 ZIP 一鍵還原。\n備份未加密，請妥善保存。\n照片數："+files.length);
+  zip.file("manifest.json",JSON.stringify({format:1,exportedAt:backup.exportedAt,photoCount:files.length,photos:files},null,2));
+  const blob=await zip.generateAsync({type:"blob",compression:"STORE"},m=>showBackupStatus("正在製作 ZIP："+Math.floor(m.percent)+"%"));
+  if(!ready||account!==uid)throw Error("帳號已變更");
+  const filename="MyPlanner_FullBackup_"+dateKey(new Date())+"_"+Date.now()+".zip";
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  plannerStorage.setItem("myPlannerLastFullBackup",new Date().toISOString());renderBackupDate();
+  showBackupStatus("已啟動完整備份下載（"+files.length+" 張照片）。請解壓縮確認檔案完整。");
+ }catch(e){console.error(e);showBackupStatus("完整備份未完成："+e.message+"。請勿刪除雲端資料。",true);}
+ finally{fullBackupBusy=false;photoBusy=false;$("fullBackupButton").disabled=false;refreshPhotos();}
+}
+
 /* ===== 初始化手帳 ===== */
 
 function render() {
@@ -3532,6 +3747,7 @@ function render() {
     renderTasks();
     renderReview();
     renderEvents();
+    if($("dayPreview").open) renderDayPreview();
 }
 
 initCloud();
